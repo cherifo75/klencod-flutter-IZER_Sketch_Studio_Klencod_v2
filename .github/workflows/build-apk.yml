@@ -1,0 +1,67 @@
+name: Build IZER Sketch Studio APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main", "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Gradle and Pub
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.pub-cache
+          key: ${{ runner.os }}-flutter-gradle-${{ hashFiles('**/pubspec.lock', '**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-flutter-gradle-
+            ${{ runner.os }}-gradle-
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.47.2"
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build release APK with retry
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            echo "Attempt $i to build APK..."
+            if flutter build apk --release; then
+              exit 0
+            fi
+            if [ "$i" -lt 3 ]; then
+              SLEEP_TIME=$((i * 25))
+              echo "Build failed (possibly Maven 429 rate limit). Retrying in ${SLEEP_TIME}s..."
+              sleep $SLEEP_TIME
+            fi
+          done
+          exit 1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: izer-sketch-studio-release
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
